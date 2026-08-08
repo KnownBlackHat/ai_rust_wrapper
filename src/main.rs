@@ -1,5 +1,6 @@
 pub mod entity;
 
+
 use crate::entity::{chat::{Model}, *};
 use futures::{executor::block_on};
 use sea_orm::{ActiveModelTrait,ColumnTrait, ActiveValue, ConnectionTrait, Database, DatabaseConnection, DbErr, EntityTrait, QueryFilter, Statement};
@@ -13,6 +14,16 @@ enum Think {
     Low,
     Medium,
     High
+}
+
+impl From<Think> for String {
+    fn from(think: Think) -> Self {
+        match think {
+            Think::Low => "low".to_string(),
+            Think::Medium => "medium".to_string(),
+            Think::High => "high".to_string()
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -57,7 +68,7 @@ struct OllamaRequestPayload {
     stream: bool,
     model: String,
     prompt: String,
-    think: Think,
+    // think: String,
     system: String,
 }
 
@@ -168,9 +179,10 @@ async fn ask_llm(
     Json(payload): Json<RequestPayload>
     ) -> Result<Json<OllamaResponsePayload>, StatusCode> {
 
+    // Fix: Missing session validation
     let req =  OllamaRequestPayload {
         model: payload.model,
-        think: payload.think,
+        // think: payload.think.into(),
         prompt: payload.prompt.clone(),
         stream: false,
         system: String::from("you are smart ai good in research")
