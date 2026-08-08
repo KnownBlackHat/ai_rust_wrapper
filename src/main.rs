@@ -1,14 +1,12 @@
 pub mod entity;
-use std::result;
 
-use crate::entity::{chat::{ActiveModel, Model}, *};
-use futures::executor::block_on;
-use sea_orm::{ActiveModelTrait,ColumnTrait, ActiveValue, ConnectionTrait, Database, DatabaseConnection, DbErr, EntityTrait, InsertResult, QueryFilter, Related, Statement};
+use crate::entity::{chat::{Model}, *};
+use futures::{executor::block_on};
+use sea_orm::{ActiveModelTrait,ColumnTrait, ActiveValue, ConnectionTrait, Database, DatabaseConnection, DbErr, EntityTrait, QueryFilter, Statement};
 use axum::{
-    Json, Router, extract::{Path, State}, http::StatusCode, response::{IntoResponse, Result}, routing::{get, post}
+    Json, Router, extract::{Path, State}, http::StatusCode, response::{Result}, routing::{get, post}
 };
-use serde_json::{Value, json};
-use serde::{Deserialize, Serialize, de::Error};
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
 enum Think {
@@ -18,7 +16,7 @@ enum Think {
 }
 
 #[derive(Deserialize, Serialize)]
-struct ResponsePayload {
+struct OllamaResponsePayload {
     done: bool,
     response: String,
     total_duration: u32
@@ -35,7 +33,7 @@ struct SessionCreationResponse {
 }
 
 #[derive(Deserialize, Serialize)]
-struct ConversationResponse {
+struct ConversationResponses {
     session: String,
     conversations: Vec<Conversation>
 }
@@ -49,6 +47,13 @@ struct Conversation {
 
 #[derive(Deserialize, Serialize)]
 struct RequestPayload {
+    prompt: String,
+    think: Think,
+    model: String
+}
+
+#[derive(Deserialize, Serialize)]
+struct OllamaRequestPayload {
     stream: bool,
     model: String,
     prompt: String,
@@ -115,15 +120,15 @@ async fn create_session(State(state): State<AppState>) -> Result<Json<SessionCre
 async fn fetch_conversation(
     State(state): State<AppState>,
     Path(session_id): Path<String>
-    ) -> Result<Json<ConversationResponse>, StatusCode>{
-    // Probably Sort it out by entry timing
+    ) -> Result<Json<ConversationResponses>, StatusCode>{
+    // FIX: Probably Sort it out by entry timing
     let conversation = chat::Entity::find().filter(chat::Column::SessionId.eq(&session_id)).all(&state.db).await;
     match conversation {
        Ok(convo) => {
            dbg!("{:#?}",&convo);
-           if convo.len() >= 1 {
+           if !convo.is_empty() {
                let convo: Vec<Conversation> = convo.into_iter().map(|x| Conversation { user: x.user, msg: x.text }).collect();
-               Ok(Json(ConversationResponse { session: session_id, conversations: convo }))
+               Ok(Json(ConversationResponses { session: session_id, conversations: convo }))
            } else {
                Err(StatusCode::NOT_FOUND)
            }
@@ -158,36 +163,26 @@ async fn web_update_conversation(
     }
 }
 
-async fn ask_llm() {
-    todo!("make ollama request and save it to db using update_conversation ")
+async fn ask_llm(
+    Path(session_id): Path<String>,
+    State(state): State<AppState>,
+    Json(payload): Json<RequestPayload>
+    ) -> Result<Json<OllamaResponsePayload>, StatusCode> {
+
+    let req =  OllamaRequestPayload {
+        model: payload.model,
+        think: payload.think,
+        prompt: payload.prompt.clone(),
+        stream: false,
+        system: String::from("you are smart ai good in research")
+    };
+    let client = reqwest::Client::new();
+    let response = client.post("http://localhost:11434/api/generate")
+        .json(&req).send().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let response = response.json::<OllamaResponsePayload>().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    update_conversation(state.clone(), session_id.clone(), Conversation { user: true, msg: payload.prompt }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    update_conversation(state.clone(), session_id.clone(), Conversation { user: false, msg: response.response.clone() }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(response))
 }
 
-// async fn call_chat(
-//     Path(session_id): Path<String>,
-//     State(state): State<AppState>, Json(payload): Json<RequestPayload>) -> Result<Json<ResponsePayload>, StatusCode>{
-//     let client = reqwest::Client::new();
-
-//     // let sess: Option<session::Model>= session::Entity::find_by_id(session_id).one(&state.db).await.unwrap();
-
-//     let reqpayload = RequestPayload {
-//         stream: false,
-//         model: payload.model.clone(),
-//         prompt: payload.prompt.clone(),
-//         think: Think::Low,
-//         system: payload.system.clone()
-//     };
-
-//     let response = client
-//         .post("http://localhost:11434/api/generate")
-//         .json(&reqpayload)
-//         .send()
-//         .await
-//         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR )?;
-//     let body: ResponsePayload = response.json().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-//     Ok(Json(body))
-// }
-
-
-// async fn call_mini() -> Json<Value>{
-//     Json(json!({"response":"MINI AI RESPONSE"}))
-// }
