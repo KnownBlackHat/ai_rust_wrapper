@@ -12,7 +12,7 @@ impl MigrationTrait for Migration {
                 Table::create()
                     .table(Session::Table)
                     .if_not_exists()
-                    .col(string(Session::Id))
+                    .col(ColumnDef::new(Session::Id).string().not_null().primary_key())
                     .to_owned()
             )
             .await?;
@@ -23,12 +23,13 @@ impl MigrationTrait for Migration {
                 .table(Chat::Table)
                 .if_not_exists()
                 .col(pk_auto(Chat::Id))
-                .col(string(Chat::Session_Id))
+                .col(string(Chat::SessionId))
+                .col(boolean(Chat::User))
                 .col(text(Chat::Text))
                 .foreign_key(
                     ForeignKey::create()
                     .name("fk_chat_session_id")
-                    .from(Chat::Table, Chat::Session_Id)
+                    .from(Chat::Table, Chat::SessionId)
                     .to(Session::Table, Session::Id)
                     .on_delete(ForeignKeyAction::Cascade)
                     )
@@ -41,7 +42,7 @@ impl MigrationTrait for Migration {
                 .if_not_exists()
                 .name("idx-chat-sess-id")
                 .table(Chat::Table)
-                .col(Chat::Session_Id)
+                .col(Chat::SessionId)
                 .to_owned()
                 ).await?;
         Ok(())
@@ -73,7 +74,8 @@ enum Session {
 enum Chat {
     Table,
     Id,
-    Session_Id,
+    SessionId,
+    User,
     Text,
 }
 
