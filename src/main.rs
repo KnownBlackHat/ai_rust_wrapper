@@ -1,7 +1,7 @@
 pub mod entity;
 use std::result;
 
-use crate::entity::*;
+use crate::entity::{chat::{ActiveModel, Model}, *};
 use futures::executor::block_on;
 use sea_orm::{ActiveModelTrait,ColumnTrait, ActiveValue, ConnectionTrait, Database, DatabaseConnection, DbErr, EntityTrait, InsertResult, QueryFilter, Related, Statement};
 use axum::{
@@ -92,7 +92,8 @@ async fn main() {
         .route("/session/new", get(create_session))
         .route("/version", get(version))
         .route("/{session_id}/chat", get(fetch_conversation))
-        .route("/{session_id}/chat", post(update_conversation))
+        .route("/{session_id}/update_chat", post(web_update_conversation))
+        .route("/{session_id}/chat", post(ask_llm))
         .with_state(state);
     
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
@@ -131,18 +132,23 @@ async fn fetch_conversation(
     }
 }
 
-async fn update_conversation(
-    State(state): State<AppState>,
-    Path(session_id): Path<String>,
-    Json(payload): Json<Conversation>
-    ) -> Result<Json<ConfirmationResponse>, StatusCode> {
+async fn update_conversation(state: AppState, session_id: String, payload: Conversation) -> Result<Model, DbErr> {
     let conversation = chat::ActiveModel {
         session_id: ActiveValue::Set(session_id),
         text: ActiveValue::Set(payload.msg),
         id: ActiveValue::NotSet,
-        user: ActiveValue::Unchanged(true)
+        user: ActiveValue::Set(payload.user)
     };
-    let conversation = conversation.insert(&state.db).await;
+    let conversation = conversation.insert(&state.db).await?;
+    Ok(conversation)
+}
+
+async fn web_update_conversation(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+    Json(payload): Json<Conversation>
+    ) -> Result<Json<ConfirmationResponse>, StatusCode> {
+    let conversation = update_conversation(state, session_id, payload).await;
     match conversation {
         Ok(_) => Ok(Json(ConfirmationResponse{success: true})),
         Err(err) => {
@@ -150,6 +156,10 @@ async fn update_conversation(
             Err(StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
+}
+
+async fn ask_llm() {
+    todo!("make ollama request and save it to db using update_conversation ")
 }
 
 // async fn call_chat(
