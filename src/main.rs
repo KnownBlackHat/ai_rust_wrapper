@@ -30,7 +30,6 @@ impl From<Think> for String {
 struct OllamaResponsePayload {
     done: bool,
     response: String,
-    total_duration: u32
 }
 
 #[derive(Deserialize, Serialize)]
@@ -179,21 +178,27 @@ async fn ask_llm(
     Json(payload): Json<RequestPayload>
     ) -> Result<Json<OllamaResponsePayload>, StatusCode> {
 
-    // Fix: Missing session validation
+    // This would do the validation for session
+    update_conversation(state.clone(), session_id.clone(), Conversation { user: true, msg: payload.prompt.clone() }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     let req =  OllamaRequestPayload {
         model: payload.model,
         // think: payload.think.into(),
-        prompt: payload.prompt.clone(),
+        prompt: payload.prompt,
         stream: false,
         system: String::from("you are smart ai good in research")
     };
+
     let client = reqwest::Client::new();
     let response = client.post("http://localhost:11434/api/generate")
         .json(&req).send().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let response = response.json::<OllamaResponsePayload>().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let response = response.json::<OllamaResponsePayload>(
+        ).await.map_err(|e| {println!("{:#?}", e);StatusCode::INTERNAL_SERVER_ERROR})?;
 
-    update_conversation(state.clone(), session_id.clone(), Conversation { user: true, msg: payload.prompt }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    update_conversation(state.clone(), session_id.clone(), Conversation { user: false, msg: response.response.clone() }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    update_conversation(state.clone(), session_id.clone(), 
+        Conversation { user: false, msg: response.response.clone() }
+        ).await.map_err(|e| {println!("{:#?}", e);StatusCode::INTERNAL_SERVER_ERROR})?;
     Ok(Json(response))
 }
 
