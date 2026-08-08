@@ -125,7 +125,6 @@ async fn fetch_conversation(
     let conversation = chat::Entity::find().filter(chat::Column::SessionId.eq(&session_id)).all(&state.db).await;
     match conversation {
        Ok(convo) => {
-           dbg!("{:#?}",&convo);
            if !convo.is_empty() {
                let convo: Vec<Conversation> = convo.into_iter().map(|x| Conversation { user: x.user, msg: x.text }).collect();
                Ok(Json(ConversationResponses { session: session_id, conversations: convo }))
